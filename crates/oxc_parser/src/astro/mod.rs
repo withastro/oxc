@@ -5230,4 +5230,51 @@ console.log(msg);
             let _ = Parser::new(&allocator, source, source_type).parse_astro();
         }
     }
+
+    /// `JSXIdentifier.name` can hold quotes and backslashes (shorthand source text, HTML attribute
+    /// names), so it must be escaped. Upstream keeps `json_safe` on it; keep this divergence on syncs.
+    #[test]
+    fn serialize_jsx_identifier_names_as_valid_json() {
+        use oxc_estree::{CompactTSSerializer, ESTree};
+
+        for source in [r#"<div {{ a: "x" }} />"#, r#"<a "b"=c />"#, r"<div {\u{61}} />"] {
+            let allocator = Allocator::default();
+            let ret = Parser::new(&allocator, source, SourceType::astro()).parse_astro();
+            assert!(!ret.panicked, "{source:?} panicked: {:?}", ret.errors);
+            let mut serializer = CompactTSSerializer::with_capacity(1024, false);
+            ret.root.serialize(&mut serializer);
+            let json = serializer.into_string();
+            assert!(
+                serde_json::from_str::<serde_json::Value>(&json).is_ok(),
+                "{source:?} gave invalid JSON: {json}"
+            );
+        }
+
+        // The shorthand reference uses the decoded name.
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, r"<div {\u{61}} />", SourceType::astro()).parse_astro();
+        let JSXChild::Element(element) = &ret.root.body[0] else {
+            panic!("expected JSXChild::Element");
+        };
+        let JSXAttributeItem::Attribute(attr) = &element.opening_element.attributes[0] else {
+            panic!("expected Attribute");
+        };
+        let Some(oxc_ast::ast::JSXAttributeValue::ExpressionContainer(container)) = &attr.value
+        else {
+            panic!("expected expression container value");
+        };
+        let JSXExpression::Identifier(ident) = &container.expression else {
+            panic!("expected identifier reference");
+        };
+        assert_eq!(ident.name, "a");
+
+        // Not Astro-only: plain TSX element names go through the same field.
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, r"<\u{61} />", SourceType::tsx()).parse();
+        let json = ret.program.to_estree_ts_json(false);
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&json).is_ok(),
+            "TSX gave invalid JSON: {json}"
+        );
+    }
 }
