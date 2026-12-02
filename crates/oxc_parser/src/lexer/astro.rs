@@ -210,9 +210,8 @@ mod astro_jsx {
 
         /// Lex an Astro/HTML attribute name starting from the current position.
         ///
-        /// HTML attribute names are very permissive: they end only at whitespace, `=`, `>`, `/`,
-        /// `<`, `{` or `}`. Quotes, backslashes and control characters are part of the name
-        /// (`<a title="x"y">` has an attribute named `y"`).
+        /// Names end at space, `\t`, `\n`, `\r`, `=`, `>`, `/`, `<`, `{` or `}`. Anything else,
+        /// including quotes, backslashes and control characters, is part of the name.
         ///
         /// This method reads from the current position until an attribute-name-ending character.
         ///
