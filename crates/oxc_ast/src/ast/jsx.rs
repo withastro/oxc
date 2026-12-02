@@ -458,6 +458,7 @@ pub struct JSXIdentifier<'a> {
     /// Node location in source code.
     pub span: Span,
     /// The name of the identifier.
+    // Keep without `json_safe` on upstream syncs: Astro attribute names can contain `"` or `\`.
     pub name: Atom<'a>,
 }
 
