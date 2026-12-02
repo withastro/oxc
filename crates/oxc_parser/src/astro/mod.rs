@@ -5231,51 +5231,57 @@ console.log(msg);
         }
     }
 
-    /// `JSXIdentifier.name` can hold quotes and backslashes (shorthand source text, HTML attribute
-    /// names), so it must be escaped. Upstream keeps `json_safe` on it; keep this divergence on syncs.
     #[test]
-    fn serialize_jsx_identifier_names_as_valid_json() {
+    fn jsx_identifier_names_round_trip_through_estree_json() {
         use oxc_estree::{CompactTSSerializer, ESTree};
+        use serde_json::Value;
 
-        for source in [r#"<div {{ a: "x" }} />"#, r#"<a "b"=c />"#, r"<div {\u{61}} />"] {
-            let allocator = Allocator::default();
-            let ret = Parser::new(&allocator, source, SourceType::astro()).parse_astro();
-            assert!(!ret.panicked, "{source:?} panicked: {:?}", ret.errors);
-            let mut serializer = CompactTSSerializer::with_capacity(1024, false);
-            ret.root.serialize(&mut serializer);
-            let json = serializer.into_string();
-            assert!(
-                serde_json::from_str::<serde_json::Value>(&json).is_ok(),
-                "{source:?} gave invalid JSON: {json}"
-            );
+        fn collect_names(value: &Value, names: &mut Vec<String>) {
+            match value {
+                Value::Object(map) => {
+                    if map.get("type").is_some_and(|ty| *ty == "JSXIdentifier") {
+                        names.push(map["name"].as_str().unwrap().to_string());
+                    }
+                    map.values().for_each(|v| collect_names(v, names));
+                }
+                Value::Array(items) => items.iter().for_each(|v| collect_names(v, names)),
+                _ => {}
+            }
         }
 
-        // The shorthand reference uses the decoded name.
-        let allocator = Allocator::default();
-        let ret = Parser::new(&allocator, r"<div {\u{61}} />", SourceType::astro()).parse_astro();
-        let JSXChild::Element(element) = &ret.root.body[0] else {
-            panic!("expected JSXChild::Element");
-        };
-        let JSXAttributeItem::Attribute(attr) = &element.opening_element.attributes[0] else {
-            panic!("expected Attribute");
-        };
-        let Some(oxc_ast::ast::JSXAttributeValue::ExpressionContainer(container)) = &attr.value
-        else {
-            panic!("expected expression container value");
-        };
-        let JSXExpression::Identifier(ident) = &container.expression else {
-            panic!("expected identifier reference");
-        };
-        assert_eq!(ident.name, "a");
-
-        // Not Astro-only: plain TSX element names go through the same field.
-        let allocator = Allocator::default();
-        let ret = Parser::new(&allocator, r"<\u{61} />", SourceType::tsx()).parse();
-        let json = ret.program.to_estree_ts_json(false);
-        assert!(
-            serde_json::from_str::<serde_json::Value>(&json).is_ok(),
-            "TSX gave invalid JSON: {json}"
-        );
+        let astro = SourceType::astro();
+        // Expected names are sorted.
+        let cases: [(&str, SourceType, &[&str]); 7] = [
+            (r#"<div {{ a: "x" }} />"#, astro, &["div", r#"{ a: "x" }"#]),
+            ("<div {a\n+ b} />", astro, &["a\n+ b", "div"]),
+            (r"<div {\u{61}} />", astro, &["a", "div"]),
+            (r#"<a title="x"y">z</a>"#, astro, &["a", "a", "title", "y\""]),
+            (r"<a b\c=d />", astro, &["a", r"b\c"]),
+            (r"<Foo\b />", astro, &[r"Foo\b"]),
+            (r"<\u{61} />", SourceType::tsx(), &[r"\u{61}"]),
+        ];
+        for (source, source_type, expected) in cases {
+            let allocator = Allocator::default();
+            let mut serializer = CompactTSSerializer::new(false);
+            if source_type.is_astro() {
+                Parser::new(&allocator, source, source_type)
+                    .parse_astro()
+                    .root
+                    .serialize(&mut serializer);
+            } else {
+                Parser::new(&allocator, source, source_type)
+                    .parse()
+                    .program
+                    .serialize(&mut serializer);
+            }
+            let json = serializer.into_string();
+            let value: Value = serde_json::from_str(&json)
+                .unwrap_or_else(|err| panic!("{source:?} gave invalid JSON ({err}): {json}"));
+            let mut names = Vec::new();
+            collect_names(&value, &mut names);
+            names.sort_unstable();
+            assert_eq!(names, expected, "{source:?}");
+        }
     }
 
     #[test]
