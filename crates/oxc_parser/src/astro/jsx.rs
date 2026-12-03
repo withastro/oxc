@@ -607,9 +607,6 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
         if self.at(Kind::Ident) || self.cur_kind().is_any_keyword() {
             let ident_span = self.start_span();
-            // The attribute keeps the raw source as its name (`{\u{61}}` is named `\u{61}`, as in
-            // the Go compiler), while the reference uses the decoded identifier.
-            let raw = self.cur_src();
             let name = self.cur_string();
             self.bump_any();
             let ident_span = self.end_span(ident_span);
@@ -617,10 +614,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             if self.at(Kind::RCurly) {
                 self.bump_any(); // bump `}`
                 let attr_span = self.end_span(attr_span);
-                let identifier = self.ast.jsx_identifier(ident_span, Atom::from(raw));
+                let name = Atom::from(name);
+                let identifier = self.ast.jsx_identifier(ident_span, name);
                 let attr_name = JSXAttributeName::Identifier(self.alloc(identifier));
 
-                let ident_ref = self.ast.identifier_reference(ident_span, Atom::from(name));
+                let ident_ref = self.ast.identifier_reference(ident_span, name);
                 let expr = Expression::Identifier(self.alloc(ident_ref));
                 let expr_container =
                     self.ast.alloc_jsx_expression_container(attr_span, JSXExpression::from(expr));
