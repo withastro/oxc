@@ -440,7 +440,7 @@ mod test {
         Expression, JSXAttributeItem, JSXAttributeName, JSXChild, JSXElementName, JSXExpression,
         Statement,
     };
-    use oxc_span::SourceType;
+    use oxc_span::{SourceType, Span};
 
     use crate::Parser;
 
@@ -5228,6 +5228,35 @@ console.log(msg);
         for source in ["<div><div{\n)</div>", "{x && (<a/>\n<div{\n)}", "<Comp {(\n} />"] {
             // The contract is "no panic"; these are still errors.
             let _ = Parser::new(&allocator, source, source_type).parse_astro();
+        }
+    }
+
+    #[test]
+    fn parse_astro_implicit_fragment_spans_cover_children() {
+        let allocator = Allocator::default();
+        let source_type = SourceType::astro();
+        for (source, expected) in [
+            ("{<a /><b />}", "<a /><b />"),
+            ("{\n  <li>a</li>\n  <li>b</li>\n}", "<li>a</li>\n  <li>b</li>"),
+            ("{<a /><!-- c -->}", "<a /><!-- c -->"),
+            ("<p>{ <a />\t<b /> }</p>", "<a />\t<b />"),
+        ] {
+            let ret = Parser::new(&allocator, source, source_type).parse_astro();
+            assert!(ret.errors.is_empty(), "{source:?}: {:?}", ret.errors);
+            let container = match &ret.root.body[0] {
+                JSXChild::ExpressionContainer(container) => container,
+                JSXChild::Element(element) => match &element.children[0] {
+                    JSXChild::ExpressionContainer(container) => container,
+                    other => panic!("{source:?}: expected a container, got {other:?}"),
+                },
+                other => panic!("{source:?}: expected a container, got {other:?}"),
+            };
+            let JSXExpression::JSXFragment(fragment) = &container.expression else {
+                panic!("{source:?}: expected an implicit fragment");
+            };
+            assert_eq!(fragment.span.source_text(source), expected, "{source:?}");
+            assert_eq!(fragment.opening_fragment.span, Span::empty(fragment.span.start));
+            assert_eq!(fragment.closing_fragment.span, Span::empty(fragment.span.end));
         }
     }
 }
