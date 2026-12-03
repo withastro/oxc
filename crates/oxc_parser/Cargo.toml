@@ -41,11 +41,15 @@ memchr = { workspace = true }
 [dev-dependencies]
 oxc_ast = { workspace = true, features = ["serialize"] }
 oxc_ast_visit = { workspace = true, features = ["serialize"] }
+oxc_estree = { workspace = true, features = ["serialize"] }
 pico-args = { workspace = true }
+serde_json = { workspace = true }
 
 [features]
-default = ["regular_expression"]
+default = ["regular_expression", "astro"]
 # Parse regex
 regular_expression = ["dep:oxc_regular_expression"]
+# Support for parsing Astro files (.astro)
+astro = []
 # Expose Lexer for benchmarks
 benchmarking = []
