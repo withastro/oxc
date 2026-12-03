@@ -1201,7 +1201,6 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
     /// Parse JSX children in an expression container (Astro-specific).
     fn parse_astro_jsx_children_in_expression(&mut self, span_start: u32) -> JSXExpression<'a> {
-        let fragment_span_start = span_start + 1;
         let mut children = self.ast.vec();
 
         loop {
@@ -1304,9 +1303,14 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             }
         }
 
-        let fragment_span = Span::new(fragment_span_start, self.prev_token_end);
-        let opening = self.ast.jsx_opening_fragment(Span::empty(fragment_span_start));
-        let closing = self.ast.jsx_closing_fragment(Span::empty(self.prev_token_end));
+        // The fragment has no tags of its own, so it spans exactly its children:
+        // not the surrounding whitespace, and not the container's `}`.
+        let fragment_span = match (children.first(), children.last()) {
+            (Some(first), Some(last)) => Span::new(first.span().start, last.span().end),
+            _ => Span::empty(span_start + 1),
+        };
+        let opening = self.ast.jsx_opening_fragment(Span::empty(fragment_span.start));
+        let closing = self.ast.jsx_closing_fragment(Span::empty(fragment_span.end));
         let fragment = self.ast.alloc_jsx_fragment(fragment_span, opening, children, closing);
         JSXExpression::JSXFragment(fragment)
     }
